@@ -32,6 +32,7 @@ make all
 - `make packages-only` - Only Homebrew packages and apps
 - `make config-only` - Only configuration files
 - `make linux-no-sudo` - Linux installation without sudo (no package installs)
+- `make unlink` - Remove managed links and restore backed-up files for either linking method
 
 ## What gets installed:
 

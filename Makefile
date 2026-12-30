@@ -1,12 +1,12 @@
 SHELL = /bin/zsh
-DOTFILES_DIR := $(shell dirname $(realpath $(firstword $(MAKEFILE_LIST))))
+DOTFILES_DIR := $(CURDIR)
 OS := $(shell bin/is-macos >/dev/null 2>&1 && echo macos || echo linux)
 HOMEBREW_PREFIX := $(shell bin/is-macos >/dev/null 2>&1 && (bin/is-arm64 >/dev/null 2>&1 && echo /opt/homebrew || echo /usr/local) || echo /home/linuxbrew/.linuxbrew)
 # export N_PREFIX = $(HOME)/.n
 PATH := $(HOMEBREW_PREFIX)/bin:$(DOTFILES_DIR)/bin:$(PATH)
 # SHELLS := /private/etc/shells
 BIN := $(HOMEBREW_PREFIX)/bin
-export XDG_CONFIG_HOME = $(HOME)/.config
+export XDG_CONFIG_HOME ?= $(HOME)/.config
 export STOW_DIR = $(DOTFILES_DIR)
 export ACCEPT_EULA=Y
 
@@ -57,72 +57,13 @@ sudo:
 packages: brew-packages cask-apps
 
 link:
-	@echo "Creating backup of existing files and setting up symlinks..."
-	@for FILE in $$(ls -A runcom 2>/dev/null || true); do \
-		if [ -f $(HOME)/$$FILE -a ! -h $(HOME)/$$FILE ]; then \
-			backup_file="$(HOME)/$$FILE.bak.$$(date +%s)"; \
-			echo "Backing up $$FILE to $$backup_file"; \
-			mv $(HOME)/$$FILE "$$backup_file" || { echo "Failed to backup $$FILE"; exit 1; }; \
-		fi; \
-	done
-	@mkdir -p $(XDG_CONFIG_HOME)
-	stow -t $(HOME) runcom || { echo "Failed to stow runcom"; exit 1; }
-	stow -t $(XDG_CONFIG_HOME) config || { echo "Failed to stow config"; exit 1; }
-	@mkdir -p $(HOME)/.oh-my-zsh/custom || { echo "Failed to create oh-my-zsh custom directory"; exit 1; }
-	stow -t $(HOME)/.oh-my-zsh/custom oh-my-zsh || { echo "Failed to stow oh-my-zsh"; exit 1; }
-	@mkdir -p $(HOME)/.vim || { echo "Failed to create vim directory"; exit 1; }
-	stow -t $(HOME)/.vim vim || { echo "Failed to stow vim"; exit 1; }
-	@mkdir -p $(HOME)/.local/runtime
-	@chmod 700 $(HOME)/.local/runtime
+	/bin/bash install/link-home.sh stow
 
 link-no-stow:
-	@echo "Creating symlinks manually (no stow required)..."
-	@for FILE in $$(ls -A runcom 2>/dev/null || true); do \
-		if [ -f $(HOME)/$$FILE -a ! -h $(HOME)/$$FILE ]; then \
-			backup_file="$(HOME)/$$FILE.bak.$$(date +%s)"; \
-			echo "Backing up existing $$FILE to $$backup_file"; \
-			mv $(HOME)/$$FILE "$$backup_file" || { echo "Failed to backup $$FILE"; exit 1; }; \
-		fi; \
-		echo "Linking $$FILE"; \
-		ln -sf $(DOTFILES_DIR)/runcom/$$FILE $(HOME)/$$FILE || { echo "Failed to link $$FILE"; exit 1; }; \
-	done
-	@mkdir -p $(XDG_CONFIG_HOME) || { echo "Failed to create XDG_CONFIG_HOME"; exit 1; }
-	@for FILE in $$(find config -type f 2>/dev/null || true); do \
-		TARGET_DIR=$(XDG_CONFIG_HOME)/$$(dirname $$FILE | sed 's/^config\///'); \
-		TARGET_FILE=$$TARGET_DIR/$$(basename $$FILE); \
-		mkdir -p $$TARGET_DIR || { echo "Failed to create directory $$TARGET_DIR"; exit 1; }; \
-		if [ -e $$TARGET_FILE -a ! -h $$TARGET_FILE ]; then \
-			backup_file="$$TARGET_FILE.bak.$$(date +%s)"; \
-			echo "Backing up existing config file $$TARGET_FILE to $$backup_file"; \
-			mv $$TARGET_FILE "$$backup_file" || { echo "Failed to backup $$TARGET_FILE"; exit 1; }; \
-		fi; \
-		ln -sf $(DOTFILES_DIR)/$$FILE $$TARGET_FILE || { echo "Failed to link config file $$FILE"; exit 1; }; \
-	done
-	@mkdir -p $(HOME)/.oh-my-zsh/custom/themes || { echo "Failed to create oh-my-zsh themes directory"; exit 1; }
-	@if [ -f $(DOTFILES_DIR)/oh-my-zsh/themes/hshankar.zsh-theme ]; then \
-		ln -sf $(DOTFILES_DIR)/oh-my-zsh/themes/hshankar.zsh-theme $(HOME)/.oh-my-zsh/custom/themes/ || { echo "Failed to link zsh theme"; exit 1; }; \
-	fi
-	@mkdir -p $(HOME)/.vim/colors || { echo "Failed to create vim colors directory"; exit 1; }
-	@if [ -f $(DOTFILES_DIR)/vim/colors/solarized.vim ]; then \
-		ln -sf $(DOTFILES_DIR)/vim/colors/solarized.vim $(HOME)/.vim/colors/ || { echo "Failed to link vim colorscheme"; exit 1; }; \
-	fi
-	@mkdir -p $(HOME)/.local/runtime || { echo "Failed to create local runtime directory"; exit 1; }
-	@chmod 700 $(HOME)/.local/runtime
-	@echo "Manual symlinks created successfully"
+	/bin/bash install/link-home.sh manual
 
 unlink:
-	stow --delete -t $(HOME) runcom
-	stow --delete -t $(XDG_CONFIG_HOME) config
-	stow --delete -t $(HOME)/.oh-my-zsh/custom oh-my-zsh
-	stow --delete -t $(HOME)/.vim vim
-	@# `link` backs up existing files as <file>.bak.<timestamp>; restore the most recent
-	@for FILE in $$(\ls -A runcom 2>/dev/null); do \
-		latest=$$(ls -t $(HOME)/$$FILE.bak.* 2>/dev/null | head -1); \
-		if [ -n "$$latest" ]; then \
-			echo "Restoring $$FILE from $$latest"; \
-			mv -v "$$latest" $(HOME)/$$FILE; \
-		fi; \
-	done
+	/bin/bash install/link-home.sh unlink
 
 brew:
 	@if ! is-executable brew; then \

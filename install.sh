@@ -237,9 +237,9 @@ setup_git_config() {
         exit 1
     fi
 
-    # Generate the user-specific git config in ~/.config/git/config (a real
+    # Generate the user-specific git config in XDG_CONFIG_HOME (a real
     # file, not the tracked template) so the repo stays clean.
-    local target_dir="$HOME/.config/git"
+    local target_dir="${XDG_CONFIG_HOME:-$HOME/.config}/git"
     local target="$target_dir/config"
     mkdir -p "$target_dir" || { log_error "Failed to create $target_dir"; exit 1; }
 
