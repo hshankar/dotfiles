@@ -1,4 +1,7 @@
-SHELL = /bin/zsh
+SHELL = /bin/sh
+.DEFAULT_GOAL := all
+# Installation targets share the home directory and must run in order.
+.NOTPARALLEL:
 DOTFILES_DIR := $(CURDIR)
 OS := $(shell bin/is-macos >/dev/null 2>&1 && echo macos || echo linux)
 HOMEBREW_PREFIX := $(shell bin/is-macos >/dev/null 2>&1 && (bin/is-arm64 >/dev/null 2>&1 && echo /opt/homebrew || echo /usr/local) || echo /home/linuxbrew/.linuxbrew)
@@ -17,7 +20,7 @@ export ACCEPT_EULA=Y
 # "up to date", so the installer never runs.
 .PHONY: all macos linux core-macos sudo packages \
         link link-no-stow unlink brew oh-my-zsh brew-packages cask-apps \
-        duti check-deps ensure-bin-executable minimal packages-only \
+        duti check-deps check-shell ensure-bin-executable minimal packages-only \
         config-only linux-no-sudo
 
 # Check if required commands exist
@@ -28,6 +31,13 @@ check-deps: ensure-bin-executable
 		command -v brew >/dev/null 2>&1 || { echo "Error: Homebrew is required but not installed"; exit 1; }; \
 	fi
 	@echo "All dependencies satisfied"
+
+check-shell:
+	@for tool in git curl zsh; do \
+		command -v "$$tool" >/dev/null 2>&1 || { \
+			echo "Error: $$tool is required. Install it first or run bash install.sh." >&2; exit 1; \
+		}; \
+	done
 
 # Ensure all bin scripts are executable
 ensure-bin-executable:
@@ -45,7 +55,12 @@ linux-no-sudo: oh-my-zsh link-no-stow
 
 macos: sudo core-macos packages check-deps link duti
 
-linux: check-deps oh-my-zsh link
+linux: oh-my-zsh
+	@if command -v stow >/dev/null 2>&1; then \
+		$(MAKE) link; \
+	else \
+		$(MAKE) link-no-stow; \
+	fi
 
 core-macos: oh-my-zsh brew
 
@@ -87,18 +102,19 @@ brew:
 		echo "Homebrew already installed"; \
 	fi
 
-oh-my-zsh:
-	@if [ ! -f $(HOME)/.oh-my-zsh/oh-my-zsh.sh ]; then \
-		if [ -d $(HOME)/.oh-my-zsh ]; then \
-			echo "~/.oh-my-zsh exists but is incomplete (oh-my-zsh.sh missing); removing and reinstalling..."; \
-			rm -rf $(HOME)/.oh-my-zsh || { echo "Failed to remove incomplete ~/.oh-my-zsh"; exit 1; }; \
+oh-my-zsh: check-shell
+	@if [ ! -r "$$HOME/.oh-my-zsh/oh-my-zsh.sh" ]; then \
+		if [ -e "$$HOME/.oh-my-zsh" ] || [ -L "$$HOME/.oh-my-zsh" ]; then \
+			backup_dir=$$(mktemp -d "$$HOME/.oh-my-zsh.bak.XXXXXXXX") || exit 1; \
+			echo "Backing up incomplete ~/.oh-my-zsh to $$backup_dir"; \
+			mv "$$HOME/.oh-my-zsh" "$$backup_dir/" || exit 1; \
 		fi; \
 		echo "Installing Oh My Zsh..."; \
 		temp_script=$$(mktemp) || { echo "Failed to create temporary file"; exit 1; }; \
-		test -n "$$temp_script" || { echo "Empty temporary file path"; exit 1; }; \
+		trap 'rm -f "$$temp_script"' 0; \
 		curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh -o "$$temp_script" || { echo "Failed to download Oh My Zsh installer"; exit 1; }; \
-		RUNZSH=no /bin/bash "$$temp_script" || { echo "Oh My Zsh installation failed"; rm -f "$$temp_script"; exit 1; }; \
-		rm -f "$$temp_script"; \
+		CHSH=no KEEP_ZSHRC=yes RUNZSH=no /bin/bash "$$temp_script" || { echo "Oh My Zsh installation failed"; exit 1; }; \
+		test -r "$$HOME/.oh-my-zsh/oh-my-zsh.sh" || { echo "Oh My Zsh setup did not produce oh-my-zsh.sh"; exit 1; }; \
 	else \
 		echo "Oh My Zsh already installed"; \
 	fi

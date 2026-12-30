@@ -37,7 +37,13 @@ class BootstrapTest(unittest.TestCase):
         self.tool("git", 'if [ "$1" = status ]; then echo " M local"; fi')
         self.tool("curl", "exit 0")
         self.tool("zsh", "exit 0")
-        self.tool("make", 'echo "make $*" >> "$CALLS"')
+        self.tool("make", """echo "make $*" >> "$CALLS"
+mkdir -p "$HOME/.oh-my-zsh/custom/themes" "$HOME/.dotfiles/runcom"
+: > "$HOME/.oh-my-zsh/oh-my-zsh.sh"
+: > "$HOME/.oh-my-zsh/custom/themes/hshankar.zsh-theme"
+: > "$HOME/.dotfiles/runcom/.zshrc"
+/bin/ln -s "$HOME/.dotfiles/runcom/.zshrc" "$HOME/.zshrc"
+""")
         for name in ("apt-get", "dnf"):
             self.tool(name, f"""echo "{name} $*" >> "$CALLS"
 if [ "$1" = install ]; then
@@ -83,13 +89,14 @@ exec "$@"
     def test_preprovisioned_without_stow_does_not_need_sudo(self):
         result = self.run_installer()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(self.log.read_text().splitlines(), ["make linux-no-sudo"])
+        self.assertEqual(self.log.read_text().splitlines(), ["make all"])
 
-    def test_preprovisioned_with_stow_does_not_need_sudo(self):
-        self.tool("stow", "exit 0")
+    def test_successful_make_without_a_usable_shell_is_not_success(self):
+        self.tool("make", "exit 0")
         result = self.run_installer()
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(self.log.read_text().splitlines(), ["make linux"])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Shell setup is incomplete", result.stdout)
+        self.assertFalse((self.home / ".config/git/config").exists())
 
     @unittest.skipIf(os.geteuid() == 0, "sudo paths require a non-root caller")
     def test_password_prompt_only_with_terminal(self):
@@ -107,7 +114,7 @@ exec "$@"
             "sudo -n true", "sudo -v", "sudo apt-get update", "apt-get update",
             "sudo apt-get install -y make", "apt-get install -y make",
             "sudo apt-get install -y stow", "apt-get install -y stow",
-            "make linux-no-sudo",
+            "make all",
         ])
 
     @unittest.skipIf(os.geteuid() == 0, "sudo paths require a non-root caller")
@@ -120,7 +127,7 @@ exec "$@"
         self.assertEqual(self.log.read_text().splitlines(), [
             "sudo -n true", "sudo -n dnf install -y make", "dnf install -y make",
             "sudo -n dnf install -y stow", "dnf install -y stow",
-            "make linux-no-sudo",
+            "make all",
         ])
 
     @unittest.skipUnless(os.geteuid() == 0, "direct provisioning requires root")
@@ -130,7 +137,7 @@ exec "$@"
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.log.read_text().splitlines(), [
             "apt-get update", "apt-get install -y make", "apt-get install -y stow",
-            "make linux-no-sudo",
+            "make all",
         ])
 
 

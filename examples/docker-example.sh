@@ -1,19 +1,14 @@
 #!/bin/bash
 
 # Example: Installing dotfiles in a Docker container or CI environment
+set -e -o pipefail
 
-# Set your Git configuration
+# Optional Git identity
 export GIT_NAME="Your Name"
 export GIT_EMAIL="your@email.com"
-export GITHUB_USER="your-github-username"
 
-# Configure for non-interactive mode
-export NON_INTERACTIVE="true"
-
-# For Linux containers without sudo
-export SUDO="false"
-
-# Install dotfiles
+# Root can provision missing tools; a non-root user without sudo needs
+# git, curl, make, and zsh already installed.
 curl -fsSL https://raw.githubusercontent.com/hshankar/dotfiles/main/install.sh | bash
 
 # Start a zsh login shell to pick up the new configuration

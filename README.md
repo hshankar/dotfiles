@@ -25,6 +25,10 @@ cd ~/.dotfiles
 make all
 ```
 
+On Linux, this manual path expects `git`, `curl`, `make`, and `zsh` to be
+installed. Use `bash install.sh` if the installer should provision missing
+tools. Stow is optional.
+
 ## Installation Options
 
 - `make all` - Full installation (default)
@@ -82,10 +86,11 @@ required tools installed in advance.
 ### Multi-user hosts (non-root user after a root install)
 
 The install is per-user: it clones to `~/.dotfiles` and links into `~/`.
-If an administrator ran the install as root, the prerequisites (zsh, stow,
-git, curl) are installed system-wide, but each non-root user still needs to
-run the installer as themselves to get their own shell config. With the
-required tools installed, a non-root user can run without any sudo:
+If an administrator ran the install as root, the prerequisites (git, curl,
+make, zsh, and Stow if available) are installed system-wide, but each non-root
+user still needs to run the installer as themselves to get their own shell
+config. With the required tools installed, a non-root user can run without
+any sudo:
 
 ```bash
 export GIT_NAME="Your Name" GIT_EMAIL="your@email.com"
@@ -102,6 +107,20 @@ root), an administrator runs:
 ```bash
 sudo chsh -s "$(command -v zsh)" <username>
 ```
+
+## Testing
+
+Run the bootstrap and linking regressions on Linux or macOS with
+`python3 -B -m unittest discover -s tests -v`. Install Stow to exercise both
+linking methods.
+
+Run the full Linux installer in disposable containers with
+`python3 -B tests/docker_smoke.py`. It uses official Debian and Fedora
+images from Docker Hub and tests root provisioning, preprovisioned users
+without sudo, passwordless sudo, and first zsh startup. Pass a case name
+such as `debian-no-sudo` to run a single variant. Password-required sudo
+and terminal detection are covered by the bootstrap regression tests.
+Docker does not run macOS; use the local tests on a real Mac or macOS runner.
 
 ## Credits
 

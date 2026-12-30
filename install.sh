@@ -51,14 +51,14 @@ detect_os() {
     elif [[ "$OSTYPE" =~ ^linux ]]; then
         echo "linux"
     else
-        log_error "Unsupported OS: $OSTYPE"
+        log_error "Unsupported OS: $OSTYPE" >&2
         exit 1
     fi
 }
 
 # Install prerequisites
 install_prerequisites() {
-    local os=$(detect_os)
+    local os=$1
     
     log_info "Installing prerequisites for $os..."
     
@@ -193,6 +193,7 @@ validate_git_name() {
 # bash 3.2 (macOS /bin/bash) has no namerefs.
 
 setup_git_config() {
+    local os=$1
     log_info "Setting up Git configuration..."
 
     # Resolve identity from env vars (optional, validated).
@@ -263,7 +264,6 @@ setup_git_config() {
     cp "$template" "$target" || { log_error "Failed to copy git config template"; exit 1; }
 
     # Set OS-appropriate credential helper
-    local os=$(detect_os)
     if [[ "$os" == "linux" ]]; then
         sed -i.bak "s|helper = osxkeychain|helper = store|" "$target"
         rm -f "$target.bak"
@@ -291,7 +291,7 @@ setup_git_config() {
 # Offer to set zsh as the login shell (skipped in non-interactive mode, or if
 # zsh is missing or already the login shell).
 maybe_change_shell() {
-    local zsh_path
+    local os=$1 zsh_path
     zsh_path=$(command -v zsh 2>/dev/null) || { log_warn "zsh not found on PATH; skipping default-shell change"; return 0; }
 
     local current_shell="${SHELL:-}"
@@ -303,7 +303,11 @@ maybe_change_shell() {
     # Non-interactive runs (no tty) can't prompt; print the exact command to run.
     if [[ ! -t 0 ]]; then
         log_warn "Skipping default-shell change (non-interactive). To make zsh your default login shell, run:"
-        log_warn "  sudo chsh -s $zsh_path $USER"
+        if [[ "$os" == linux && $EUID -ne 0 ]]; then
+            log_warn "  sudo chsh -s $zsh_path ${USER:-$(id -un)}"
+        else
+            log_warn "  chsh -s $zsh_path"
+        fi
         log_warn "Then log out and back in."
         return 0
     fi
@@ -320,22 +324,20 @@ maybe_change_shell() {
             log_warn "chsh not found; run 'chsh -s $zsh_path' manually to set zsh as your default shell."
             return 0
         fi
-        local os; os=$(detect_os)
-        if [[ "$os" == "linux" ]] && sudo -n true 2>/dev/null; then
-            # sudo credentials are cached from the install (make linux ran
-            # sudo apt-get moments ago). Running chsh as root sets the shell
-            # without PAM password auth, which otherwise fails on hosts where
-            # the user authenticates by SSH key only (no usable password) —
-            # e.g. default Azure/cloud VM users.
+        local user=${USER:-$(id -un)} elevate=()
+        if [[ "$os" == linux ]] && { (( EUID == 0 )) || sudo -n true 2>/dev/null; }; then
+            if (( EUID != 0 )); then
+                elevate=(sudo -n)
+            fi
             # On RHEL/CentOS, chsh refuses shells not listed in /etc/shells.
             # The zsh package usually adds it, but ensure it defensively.
-            if ! grep -qx "$zsh_path" /etc/shells 2>/dev/null; then
-                echo "$zsh_path" | sudo tee -a /etc/shells >/dev/null 2>/dev/null || true
+            if ! grep -Fqx "$zsh_path" /etc/shells 2>/dev/null; then
+                printf '%s\n' "$zsh_path" | "${elevate[@]}" tee -a /etc/shells >/dev/null 2>/dev/null || true
             fi
-            if sudo chsh -s "$zsh_path" "$USER"; then
+            if "${elevate[@]}" chsh -s "$zsh_path" "$user"; then
                 log_success "Login shell set to $zsh_path"
             else
-                log_warn "Failed to set login shell. Run 'sudo chsh -s $zsh_path $USER' manually."
+                log_warn "Failed to set login shell. Run 'chsh -s $zsh_path $user' as an administrator."
             fi
         elif chsh -s "$zsh_path"; then
             # macOS, or Linux without cached sudo creds: chsh prompts for the
@@ -349,41 +351,32 @@ maybe_change_shell() {
     fi
 }
 
-# Main installation
-main() {
-    log_info "Starting dotfiles installation..."
+verify_shell_setup() {
+    if [[ ! -r "$HOME/.oh-my-zsh/oh-my-zsh.sh" ]] ||
+        [[ ! -r "$HOME/.oh-my-zsh/custom/themes/hshankar.zsh-theme" ]] ||
+        [[ ! "$HOME/.zshrc" -ef "$DOTFILES_DIR/runcom/.zshrc" ]]; then
+        log_error "Shell setup is incomplete: expected Oh My Zsh, the dotfiles theme, and a link to runcom/.zshrc"
+        exit 1
+    fi
+}
 
-    # Refuse to run interactively when stdin isn't a terminal (curl|bash).
+main() {
+    local os
+    os=$(detect_os) || exit 1
+    log_info "Starting dotfiles installation..."
     note_if_piped
 
-    # Install prerequisites
-    install_prerequisites
-    
-    # Setup dotfiles
+    install_prerequisites "$os"
     setup_dotfiles
-    
-    # Setup git config
-    setup_git_config
-    
-    # Run the main installation
-    local os=$(detect_os)
-    if [[ "$os" == "linux" ]]; then
-        if command_exists stow; then
-            make linux || { log_error "Linux installation failed"; exit 1; }
-        else
-            log_info "Stow not available; linking configuration manually"
-            make linux-no-sudo || { log_error "Linux installation (without Stow) failed"; exit 1; }
-        fi
-    else
-        log_info "Running dotfiles installation..."
-        make all || { log_error "Dotfiles installation failed"; exit 1; }
-    fi
-    
+    make all || { log_error "Dotfiles installation failed"; exit 1; }
+    verify_shell_setup
+    setup_git_config "$os"
+
     log_success "Dotfiles installation completed!"
     log_info "Please restart your terminal or run 'source ~/.zshrc' to apply changes"
 
     # Offer to switch the default login shell to zsh
-    maybe_change_shell
+    maybe_change_shell "$os"
 }
 
 # Run main function

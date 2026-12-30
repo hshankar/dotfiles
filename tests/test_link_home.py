@@ -93,6 +93,20 @@ class LinkHomeTest(unittest.TestCase):
         self.assertIn("destination is a directory", result.stderr)
         self.assertTrue((zshrc / "keep").is_file())
 
+    def test_bare_make_reports_missing_zsh_before_setup(self):
+        bin_dir = self.home / "bin"
+        bin_dir.mkdir()
+        for tool in ("git", "curl"):
+            (bin_dir / tool).symlink_to(shutil.which(tool))
+        result = subprocess.run(
+            [shutil.which("make"), "OS=linux", f"HOMEBREW_PREFIX={self.home}"],
+            cwd=ROOT, capture_output=True, text=True,
+            env=dict(os.environ, HOME=str(self.home), PATH=str(bin_dir)),
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("zsh is required", result.stderr)
+        self.assertFalse((self.home / ".oh-my-zsh").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
