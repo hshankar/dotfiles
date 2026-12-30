@@ -44,7 +44,7 @@ make all
 ## Platform support
 
 - **macOS**: fully supported (Homebrew + casks, duti defaults, osxkeychain credential helper).
-- **Linux**: supported on **Debian/Ubuntu** (apt), **Fedora/RHEL/CentOS** (dnf/yum). stow is in EPEL on RHEL/CentOS and is enabled automatically. The `linux-no-sudo` target (manual symlinks, no package installs) is used automatically when sudo is unavailable, and works on any Linux distro with zsh installed.
+- **Linux**: the installer can provision missing tools on **Debian/Ubuntu** (apt) and **Fedora/RHEL/CentOS** (dnf/yum). With `git`, `curl`, `make`, and `zsh` already installed, no package manager or sudo is needed. It uses Stow if available and creates symlinks directly otherwise. When provisioning packages it also tries to install Stow, falling back to EPEL on RHEL/CentOS if needed.
 
 ## Automated/Non-Interactive Installation
 
@@ -73,29 +73,26 @@ curl -fsSL https://raw.githubusercontent.com/hshankar/dotfiles/main/install.sh |
 - `GIT_NAME` - (optional) Your full name for Git config
 - `GIT_EMAIL` - (optional) Your email for Git config
 
-There are no `NON_INTERACTIVE` or `SUDO` flags: interactivity is detected from
-whether stdin is a terminal, and sudo is auto-detected via `sudo -n true`
-(full install with package installs if usable or if a terminal is available
-for a sudo password prompt; otherwise a no-sudo manual-symlink path).
+There are no `NON_INTERACTIVE` or `SUDO` flags. On Linux, missing tools are
+installed directly as root, via passwordless sudo, or after a sudo prompt
+if stdin is a terminal. A non-interactive user without sudo needs the
+required tools installed in advance.
 
 ### Multi-user hosts (non-root user after a root install)
 
 The install is per-user: it clones to `~/.dotfiles` and links into `~/`.
 If an administrator ran the install as root, the prerequisites (zsh, stow,
 git, curl) are installed system-wide, but each non-root user still needs to
-run the installer as themselves to get their own shell config. Because the
-prerequisites are already present, a non-root user can run without any sudo
-(sudo is auto-detected; without it, the no-sudo install path is used):
+run the installer as themselves to get their own shell config. With the
+required tools installed, a non-root user can run without any sudo:
 
 ```bash
 export GIT_NAME="Your Name" GIT_EMAIL="your@email.com"
 curl -fsSL https://raw.githubusercontent.com/hshankar/dotfiles/main/install.sh | bash
 ```
 
-> On Linux, sudo is auto-detected; a non-root user without sudo automatically
-> gets the no-sudo install path (manual symlinks). The variables must be
-> `export`ed (or placed before `bash`, not `curl`) so the `bash` running the
-> script inherits them.
+> The variables must be `export`ed (or placed before `bash`, not `curl`) so
+> the `bash` running the script inherits them.
 
 The installer detects the already-present tools and skips the package-manager
 step entirely. To set that user's default login shell (which requires sudo or

@@ -97,52 +97,65 @@ install_prerequisites() {
     fi
 }
 
-# Install Linux prerequisites (zsh, stow, build tooling) via the available
-# package manager. stow is in EPEL on RHEL/CentOS, so epel-release is enabled
-# best-effort there. No system-wide upgrade is performed.
-#
-# If all required tools are already present (e.g. root installed them
-# system-wide on a shared host), skip the package-manager step entirely so a
-# non-root user can run the installer without sudo. If tools are missing and
-# sudo is not usable (probed via `sudo -n true`), fail clearly with the list
-# of missing packages rather than attempting a sudo prompt the user can't
-# satisfy.
 install_linux_prerequisites() {
-    local required=(git curl zsh stow)
-    local missing=()
+    local required=(git curl make zsh) missing=() elevate=()
+    local pkg manager
     for pkg in "${required[@]}"; do
         command_exists "$pkg" || missing+=("$pkg")
     done
 
     if [[ ${#missing[@]} -eq 0 ]]; then
-        log_info "All required tools (git, curl, zsh, stow) already present; skipping package installation"
+        log_info "All required tools (git, curl, make, zsh) already present; skipping package installation"
         return 0
     fi
 
-    if ! sudo -n true 2>/dev/null; then
-        log_error "Missing required tools: ${missing[*]}"
-        log_error "No passwordless sudo available, so packages cannot be installed. Ask an administrator to install them system-wide:"
-        log_error "  apt:     sudo apt-get install -y ${missing[*]}"
-        log_error "  dnf/yum: sudo dnf install -y ${missing[*]} (enable epel-release first for stow on RHEL/CentOS)"
+    if command_exists apt-get; then
+        manager=apt-get
+    elif command_exists dnf; then
+        manager=dnf
+    elif command_exists yum; then
+        manager=yum
+    else
+        log_error "Missing required tools: ${missing[*]} (no apt-get, dnf, or yum found)"
         exit 1
     fi
 
-    local base_pkgs="git curl zsh stow"
-    if command_exists apt-get; then
-        log_info "Installing dependencies via apt..."
-        sudo apt-get update || { log_error "Failed to update apt package list"; exit 1; }
-        sudo apt-get install -y $base_pkgs build-essential || { log_error "Failed to install required packages"; exit 1; }
-    elif command_exists dnf; then
-        log_info "Installing dependencies via dnf..."
-        sudo dnf install -y epel-release 2>/dev/null || true
-        sudo dnf install -y $base_pkgs gcc gcc-c++ make || { log_error "Failed to install required packages (stow is in EPEL on RHEL/CentOS)"; exit 1; }
-    elif command_exists yum; then
-        log_info "Installing dependencies via yum..."
-        sudo yum install -y epel-release 2>/dev/null || true
-        sudo yum install -y $base_pkgs gcc gcc-c++ make || { log_error "Failed to install required packages (stow is in EPEL on RHEL/CentOS)"; exit 1; }
+    if (( EUID == 0 )); then
+        elevate=()
+    elif command_exists sudo && sudo -n true 2>/dev/null; then
+        elevate=(sudo -n)
+    elif [[ -t 0 ]] && command_exists sudo && sudo -v; then
+        elevate=(sudo)
     else
-        log_error "Unsupported Linux distribution - no apt-get/dnf/yum found"
+        log_error "Missing required tools: ${missing[*]}"
+        log_error "Package installation needs root or usable sudo. Run interactively or ask an administrator to run:"
+        log_error "  $manager install -y ${missing[*]}"
         exit 1
+    fi
+
+    log_info "Installing missing tools via $manager: ${missing[*]}"
+    if [[ "$manager" == apt-get ]]; then
+        "${elevate[@]}" apt-get update || { log_error "Failed to update apt package list"; exit 1; }
+    fi
+    if ! "${elevate[@]}" "$manager" install -y "${missing[@]}"; then
+        log_error "Failed to install required packages with $manager"
+        exit 1
+    fi
+
+    for pkg in "${missing[@]}"; do
+        if ! command_exists "$pkg"; then
+            log_error "$manager finished but $pkg is still not on PATH"
+            exit 1
+        fi
+    done
+
+    # Stow is optional; on RHEL-family hosts it may require EPEL.
+    if ! command_exists stow && ! "${elevate[@]}" "$manager" install -y stow; then
+        if [[ "$manager" == apt-get ]] ||
+            ! { "${elevate[@]}" "$manager" install -y epel-release &&
+                "${elevate[@]}" "$manager" install -y stow; }; then
+            log_warn "Stow unavailable; configuration will be linked without it."
+        fi
     fi
 }
 
@@ -355,19 +368,11 @@ main() {
     # Run the main installation
     local os=$(detect_os)
     if [[ "$os" == "linux" ]]; then
-        # Choose the install path from actual sudo capability rather than a
-        # user-declared flag. Passwordless sudo (sudo -n true) or an
-        # interactive terminal (where `make linux`'s `sudo -v` can prompt for
-        # a password) -> full install. Otherwise -> no-sudo (manual symlinks).
-        if sudo -n true 2>/dev/null; then
-            log_info "Passwordless sudo available; running full Linux installation"
-            make linux || { log_error "Linux installation failed"; exit 1; }
-        elif [[ -t 0 ]]; then
-            log_info "Running full Linux installation (sudo may prompt for a password)"
+        if command_exists stow; then
             make linux || { log_error "Linux installation failed"; exit 1; }
         else
-            log_info "No passwordless sudo and non-interactive; running no-sudo installation"
-            make linux-no-sudo || { log_error "Linux installation (no-sudo) failed"; exit 1; }
+            log_info "Stow not available; linking configuration manually"
+            make linux-no-sudo || { log_error "Linux installation (without Stow) failed"; exit 1; }
         fi
     else
         log_info "Running dotfiles installation..."

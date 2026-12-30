@@ -15,7 +15,7 @@ export ACCEPT_EULA=Y
 # collides with the repo's own oh-my-zsh/ directory (the themes dir) —
 # without .PHONY, make sees the directory and declares the target
 # "up to date", so the installer never runs.
-.PHONY: all macos linux core-macos core-linux sudo packages \
+.PHONY: all macos linux core-macos sudo packages \
         link link-no-stow unlink brew oh-my-zsh brew-packages cask-apps \
         duti check-deps ensure-bin-executable minimal packages-only \
         config-only linux-no-sudo
@@ -45,25 +45,9 @@ linux-no-sudo: oh-my-zsh link-no-stow
 
 macos: sudo core-macos packages check-deps link duti
 
-linux: core-linux check-deps link
+linux: check-deps oh-my-zsh link
 
 core-macos: oh-my-zsh brew
-
-core-linux: oh-my-zsh 
-	@# Install stow via the available package manager. On RHEL/CentOS, stow
-	@# lives in EPEL, so enable epel-release first (best-effort).
-	@if command -v apt-get >/dev/null 2>&1; then \
-		sudo apt-get update || { echo "apt-get update failed"; exit 1; }; \
-		sudo apt-get -y install stow || { echo "Failed to install stow"; exit 1; }; \
-	elif command -v dnf >/dev/null 2>&1; then \
-		sudo dnf install -y epel-release 2>/dev/null || true; \
-		sudo dnf install -y stow || { echo "Failed to install stow (stow is in EPEL on RHEL/CentOS)"; exit 1; }; \
-	elif command -v yum >/dev/null 2>&1; then \
-		sudo yum install -y epel-release 2>/dev/null || true; \
-		sudo yum install -y stow || { echo "Failed to install stow (stow is in EPEL on RHEL/CentOS)"; exit 1; }; \
-	else \
-		echo "Error: no supported package manager (apt/dnf/yum) found"; exit 1; \
-	fi
 
 sudo:
 	@echo "Requesting sudo access (required for some operations)..."
