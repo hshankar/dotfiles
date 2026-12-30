@@ -76,6 +76,11 @@ ZSH_THEME="hshankar"
 # Add wisely, as too many plugins slow down shell startup.
 plugins=(git)
 
+# Register user completions before Oh My Zsh initializes completion.
+_user_completions="${XDG_DATA_HOME:-$HOME/.local/share}/zsh/site-functions"
+[[ -d "$_user_completions" ]] && fpath=("$_user_completions" "${fpath[@]}")
+unset _user_completions
+
 source $ZSH/oh-my-zsh.sh
 
 # User configuration
@@ -118,3 +123,10 @@ export PATH=$GEM_HOME/bin:$PATH
 [[ -r "$HOME/.local/bin/env" ]] && . "$HOME/.local/bin/env"
 command -v mise >/dev/null 2>&1 && eval "$(mise activate zsh)"
 command -v direnv >/dev/null 2>&1 && eval "$(direnv hook zsh)"
+
+for _tool_bin in "$HOME/.opencode/bin" "$HOME/.local/bin"; do
+  if [[ -d "$_tool_bin" && ":$PATH:" != *":$_tool_bin:"* ]]; then
+    export PATH="$_tool_bin:$PATH"
+  fi
+done
+unset _tool_bin
